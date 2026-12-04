@@ -8,6 +8,11 @@ New Tools and Services
 Service fixes and enhancements
 ------------------------------
 
+mpc
+^^^
+
+- Document how the choice of asteroid identifier can affect observation counts
+  and how spacecraft observations are stored in raw table cells. [#3728]
 
 
 
