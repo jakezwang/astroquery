@@ -141,6 +141,41 @@ except ImportError:
 __all__ = ['MastMissionsClass', 'MastMissions']
 
 
+def _open_refreshing_generic(download_url, headers):
+    """
+    Shared logic for opening files from S3 URL that requires refreshing via the HTTP gateway.
+
+    Parameters
+    ----------
+    download_url : str
+        The URL to download file from.
+    headers : dict
+        The headers to include in the HTTP request.
+
+    Returns
+    -------
+    FS file object
+        The opened file object from the S3 URL.
+    """
+    # Perform an initial request to get the S3 URL for file
+    response = requests.get(
+        download_url,
+        headers=headers,
+        allow_redirects=False,
+    )
+    response.raise_for_status()
+    s3_url = response.headers["Location"]
+
+    # Open the file using the refreshing HTTP file system
+    fs = _RefreshingHTTPFileSystem(
+        gateway_url=download_url,
+        gateway_headers=headers,
+        block_size=1 * 1024 * 1024,
+        cache_type="bytes",
+    )
+    return fs.open(s3_url, "rb")
+
+
 def _open_refreshing_asdf(download_url, headers, **kwargs):
     """
     Open an ASDF file from an S3 URL that requires refreshing via the HTTP gateway.
@@ -159,23 +194,8 @@ def _open_refreshing_asdf(download_url, headers, **kwargs):
     asdf.AsdfFile
         The opened ASDF file.
     """
-    # Perform an initial request to get the S3 URL for the ASDF file
-    response = requests.get(
-        download_url,
-        headers=headers,
-        allow_redirects=False,
-    )
-    response.raise_for_status()
-    s3_url = response.headers["Location"]
-
     # Open the ASDF file using the refreshing HTTP file system
-    fs = _RefreshingHTTPFileSystem(
-        gateway_url=download_url,
-        gateway_headers=headers,
-        block_size=1 * 1024 * 1024,
-        cache_type="bytes",
-    )
-    file_object = fs.open(s3_url, "rb")
+    file_object = _open_refreshing_generic(download_url, headers)
     return asdf.open(file_object, **kwargs)
 
 
@@ -1195,8 +1215,8 @@ class MastMissionsClass(MastQueryWithLogin):
 
     def get_product(self, uri, *, mission=None, **kwargs):
         """
-        Reads a data product file directly from a URI into an appropriate in-memory object based on file type.
-        Supported file types are FITS and ASDF.
+        Reads a data product file directly from a URI or a `~astropy.table.Row` into an appropriate
+        in-memory object based on file type. Supported file types are FITS and ASDF.
 
         FITS files are opened with `~astropy.io.fits.open` and are downloaded and cached on disk. ASDF files
         are opened directly from the presigned S3 URL using `~fsspec.open` and `~asdf.open`, without being
@@ -1204,8 +1224,9 @@ class MastMissionsClass(MastQueryWithLogin):
 
         Parameters
         ----------
-        uri : str
-            The product filename or URI to be read.
+        uri : str, `~astropy.table.Row`
+            The product filename or URI to be read. If a `~astropy.table.Row` is provided, it should contain
+            a column named 'uri' with the product URI.
         mission : str, optional
             The mission to which the file belongs. If not provided, the current value of the ``mission`` attribute
             will be used.
@@ -1213,12 +1234,22 @@ class MastMissionsClass(MastQueryWithLogin):
             Additional keyword arguments to be passed to the file reading function (e.g., `~astropy.io.fits.open`
             or `~asdf.open`).
         """
+        if isinstance(uri, Table.Row):
+            if 'uri' not in uri.colnames:
+                raise ValueError("The provided Row does not contain a 'uri' column.")
+            uri = uri['uri']
+
         # Construct the full data URL based on mission
         download_url = self._get_download_url(uri, mission=mission)
 
         try:
             if uri.endswith((".fits", ".fits.gz")):
-                # Read in a
+                mission = mission.lower() if mission else self.mission
+                if mission in ["roman", "roman_wfi", "roman_cgi", "roman_spectra"]:
+                    headers = {}
+                    if self._authenticated:
+                        headers["Authorization"] = f"token {self._auth_obj.session.cookies['mast_token']}"
+                    return fits.open(_open_refreshing_generic(download_url, headers), **kwargs)
                 return fits.open(download_url, **kwargs)
             elif uri.endswith(".asdf"):
                 if not HAS_FSSPEC:
@@ -1232,9 +1263,8 @@ class MastMissionsClass(MastQueryWithLogin):
                 for package in ["gwcs", "lz4", "roman_datamodels"]:
                     if importlib.util.find_spec(package) is None:
                         warnings.warn(f'The "{package}" package is encouraged when reading ASDF files from the '
-                                      'Roman Space Telescope mission. Please install it with `pip install {package}` '
-                                      'or install astroquery with optional dependencies using '
-                                      '`pip install astroquery[all]`.', ImportWarning)
+                                      'Roman Space Telescope mission. Please install it with `pip install {package}` ',
+                                      ImportWarning)
 
                 headers = {}
                 if self._authenticated:

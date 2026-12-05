@@ -1004,6 +1004,27 @@ def test_missions_get_product_fits(mocker, mock_fits_open):
     mock_fits_open.assert_called_with("https://test.url/file.fits", memmap=False)
     assert isinstance(obj, fits.HDUList)
 
+    # Row input
+    row = Table({"uri": ["file.fits"]})[0]
+    obj = MastMissions.get_product(row, mission='jwst')
+    assert isinstance(obj, fits.HDUList)
+
+
+def test_missions_get_product_fits_roman_cgi(mocker, mock_fits_open):
+    """Test reading a FITS file product for the Roman mission."""
+    mocker.patch.object(MastMissions, "_get_download_url", return_value="https://test.url/file.fits")
+    mock_fs = MagicMock()
+    mocker.patch("astroquery.mast.missions._open_refreshing_generic", return_value=mock_fs)
+    uri = "file.fits"
+    obj = MastMissions.get_product(uri, mission='roman_cgi')
+    assert isinstance(obj, fits.HDUList)
+    assert len(obj) == 1  # Should have at least the primary HDU
+
+    # Call with additional kwargs to ensure they are passed to fits.open
+    obj = MastMissions.get_product(uri, mission='roman_cgi', memmap=False)
+    mock_fits_open.assert_called_with(mock_fs, memmap=False)
+    assert isinstance(obj, fits.HDUList)
+
 
 @pytest.mark.skipif(not HAS_ASDF or not HAS_FSSPEC, reason="Requires asdf and fsspec")
 def test_missions_get_product_asdf(mocker, mock_asdf_open):
@@ -1242,6 +1263,13 @@ def test_missions_get_product_unsupported_format():
     """Test that unsupported file formats raise an InvalidQueryError."""
     with pytest.raises(InvalidQueryError, match="Unsupported file type"):
         MastMissions.get_product("unsupported_file.txt")
+
+
+def test_missions_get_product_invalid_row(mocker):
+    """Test that providing a Row without a 'uri' column raises a ValueError."""
+    row = Table({"wrong_column": ["file.fits"]})[0]
+    with pytest.raises(ValueError, match="does not contain a 'uri' column"):
+        MastMissions.get_product(row, mission='jwst')
 
 
 def test_missions_get_product_unauthorized(mocker):

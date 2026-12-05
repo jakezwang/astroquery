@@ -340,15 +340,14 @@ Reading Data Products
 ======================
 
 The `~astroquery.mast.MastMissionsClass.get_product` function allows you to read FITS or ASDF data products directly into memory as `~astropy.io.fits.HDUList`
-or `~asdf.AsdfFile` objects, respectively. The function accepts a product URI or a direct filename (for certain missions) as input.
+or `~asdf.AsdfFile` objects, respectively. The function accepts a product URI or a `~astropy.table.Row` containing the product information.
 
 FITS files are opened with `~astropy.io.fits.open` and are downloaded and cached locally.
 
 ASDF products from the Roman Space Telescope mission are opened directly with `~fsspec.open` and `~asdf.open`. The products are
 read as `~asdf.AsdfFile` objects from presigned S3 URLs, without being downloaded locally. This requires the ``asdf`` and ``fsspec``
 packages to be installed. Other optional packages for reading products may be required depending on the product type and file format.
-These packages are ``gwcs``, ``lz4``, and ``roman_datamodels``. To install astroquery with all optional dependencies,
-use ``pip install astroquery[all]``.
+These packages are ``gwcs``, ``lz4``, and ``roman_datamodels``.
 
 Remember that this method returns an open file object, so it is the user's responsibility to close the file when finished. This can be done
 with a context manager or by calling the ``close()`` method on the returned object.
